@@ -1,16 +1,11 @@
 # -*- coding: utf-8 -*-
 import os.path
 import unittest
-try:
-    from cStringIO import StringIO as BytesIO
-except ImportError:
-    from io import BytesIO
+from io import BytesIO
 
 import fiole
-from ._common import (PY3, ENVIRON, handle_single_request,
+from ._common import (ENVIRON, handle_single_request,
                       FORM_DATA_CONTENT_TYPE, FORM_DATA_1, FORM_DATA_2)
-u = (lambda s: s) if PY3 else (lambda s: s.decode('utf-8'))
-b = (lambda s: s.encode('utf-8')) if PY3 else (lambda s: s)
 
 
 class FioleTestCase(unittest.TestCase):
@@ -56,12 +51,12 @@ class FioleTestCase(unittest.TestCase):
             return 'Hello World!'
         rv = handle_single_request('GET /')
         self.assertNoError(rv)
-        self.assertEqual(rv['data'], [b('Hello World!')])
+        self.assertEqual(rv['data'], [b'Hello World!'])
         self.assertEqual(rv, {
             'status': '200 OK',
             'headers': [('Content-Type', 'text/html; charset=utf-8'),
                         ('Content-Length', '12')],
-            'data': [b('Hello World!')],
+            'data': [b'Hello World!'],
             'errors': '',
         })
 
@@ -106,7 +101,7 @@ class FioleTestCase(unittest.TestCase):
             self.assertEqual(request.POST, {})
             self.assertEqual(request.PUT, request.POST)
             self.assertEqual(request.script_name, '')
-            self.assertEqual(request.body, b(''))
+            self.assertEqual(request.body, b'')
             self.assertEqual(request.content_length, 0)
             self.assertEqual(request.cookies, {})
             return 'all right'
@@ -116,7 +111,7 @@ class FioleTestCase(unittest.TestCase):
             'status': '200 OK',
             'headers': [('Content-Type', 'text/html; charset=utf-8'),
                         ('Content-Length', '9')],
-            'data': [b('all right')],
+            'data': [b'all right'],
             'errors': '',
         })
 
@@ -132,7 +127,7 @@ class FioleTestCase(unittest.TestCase):
 
         rv = handle_single_request('GET /')
         self.assertNoError(rv)
-        self.assertEqual(rv['data'], [b('GET')])
+        self.assertEqual(rv['data'], [b'GET'])
 
         rv = handle_single_request('POST /')
         self.assertEqual(rv['status'], '405 Method Not Allowed')
@@ -142,34 +137,34 @@ class FioleTestCase(unittest.TestCase):
         self.assertFalse(rv['data'])
 
         rv = handle_single_request('POST /more')
-        self.assertEqual(rv['data'], [b('POST')])
+        self.assertEqual(rv['data'], [b'POST'])
 
         rv = handle_single_request('GET /more')
-        self.assertEqual(rv['data'], [b('GET')])
+        self.assertEqual(rv['data'], [b'GET'])
 
         rv = handle_single_request('DELETE /more')
         self.assertEqual(rv['status'], '405 Method Not Allowed')
 
     def test_request_route_placeholder(self):
-        @fiole.route(u('/<_mot_>/à/<v_42>'))
+        @fiole.route('/<_mot_>/à/<v_42>')
         def route1(request, _mot_, v_42):
-            return u('%s à %s') % (_mot_, v_42)
+            return '%s à %s' % (_mot_, v_42)
 
-        rv = handle_single_request(u('GET /table/à/manger'))
+        rv = handle_single_request('GET /table/à/manger')
         self.assertNoError(rv)
-        self.assertEqual(rv['data'], [b('table à manger')])
+        self.assertEqual(rv['data'], ['table à manger'.encode('utf-8')])
 
     def test_request_route_regex(self):
-        @fiole.route(u('/(?P<a>\d+)/plus/(?P<b>\d+)'))
+        @fiole.route(r'/(?P<a>\d+)/plus/(?P<b>\d+)')
         def addition(request, a, b):
             (a, b) = int(a), int(b)
             return '%d + %d = %d' % (a, b, a + b)
 
-        rv = handle_single_request(u('GET /25/plus/17/'))
+        rv = handle_single_request('GET /25/plus/17/')
         self.assertNoError(rv)
-        self.assertEqual(rv['data'], [b('25 + 17 = 42')])
+        self.assertEqual(rv['data'], [b'25 + 17 = 42'])
 
-        rv = handle_single_request(u('GET /navet/plus/tomate/'))
+        rv = handle_single_request('GET /navet/plus/tomate/')
         self.assertEqual(rv['status'], '404 Not Found')
 
     def test_error_handling(self):
@@ -191,11 +186,11 @@ class FioleTestCase(unittest.TestCase):
 
         rv = handle_single_request('GET /')
         self.assertEqual(rv['status'], '404 Not Found')
-        self.assertEqual(rv['data'], [b('not found')])
+        self.assertEqual(rv['data'], [b'not found'])
         self.assertFalse(rv['errors'])
         rv = handle_single_request('GET /error')
         self.assertEqual(rv['status'], '500 Internal Server Error')
-        self.assertEqual(rv['data'], [b('internal server error')])
+        self.assertEqual(rv['data'], [b'internal server error'])
         self.assertIn('ZeroDivisionError', rv['errors'])
 
     def test_user_error_handling(self):
@@ -213,18 +208,18 @@ class FioleTestCase(unittest.TestCase):
             raise MyException()
         rv = handle_single_request('GET /')
         self.assertEqual(rv['status'], '500 Internal Server Error')
-        self.assertEqual(rv['data'], [b('42')])
+        self.assertEqual(rv['data'], [b'42'])
         self.assertIn('MyException', rv['errors'])
 
     def test_response(self):
 
         @fiole.get('/unicode')
         def from_unicode(request):
-            return u('Hällo Wörld')
+            return 'Hällo Wörld'
 
         @fiole.get('/string')
         def from_string(request):
-            return b('Hällo Wörld')
+            return 'Hällo Wörld'.encode('utf-8')
 
         @fiole.get('/args')
         def from_response(request):
@@ -232,16 +227,16 @@ class FioleTestCase(unittest.TestCase):
                                   status=400, content_type='text/plain')
 
         rv = handle_single_request('GET /unicode')
-        self.assertEqual(rv['data'], [b('Hällo Wörld')])
+        self.assertEqual(rv['data'], ['Hällo Wörld'.encode('utf-8')])
         rv = handle_single_request('GET /string')
-        self.assertEqual(rv['data'], [b('Hällo Wörld')])
+        self.assertEqual(rv['data'], ['Hällo Wörld'.encode('utf-8')])
         rv = handle_single_request('GET /args')
         self.assertEqual(rv, {
             'status': '400 Bad Request',
             'headers': [('X-Foo', 'Testing'),
                         ('Content-Type', 'text/plain; charset=utf-8'),
                         ('Content-Length', '3')],
-            'data': [b('Meh')],
+            'data': [b'Meh'],
             'errors': '',
         })
 
@@ -314,9 +309,9 @@ class FioleTestCase(unittest.TestCase):
         self.assertEqual(request.POST['submit-name'], 'Larry')
         self.assertEqual(request.POST['files'].filename, 'file1.txt')
         self.assertEqual(request.POST['files'].file.read(),
-                         b('... contents of file1.txt ...'))
+                         b'... contents of file1.txt ...')
         self.assertEqual(request.POST['files'].value,
-                         b('... contents of file1.txt ...'))
+                         b'... contents of file1.txt ...')
         self.assertEqual(request.POST['files'].type, 'text/plain')
         self.assertEqual(request.POST['files'].disposition, 'form-data')
 
@@ -340,12 +335,12 @@ class FioleTestCase(unittest.TestCase):
         self.assertEqual(sorted(files), ['file1.txt', 'file2.gif'])
 
         self.assertEqual(files['file1.txt'].value,
-                         b('... contents of file1.txt ...'))
+                         b'... contents of file1.txt ...')
         self.assertEqual(files['file1.txt'].type, 'text/plain')
         self.assertEqual(files['file1.txt'].disposition, 'file')
 
         self.assertEqual(files['file2.gif'].value,
-                         b('...contents of file2.gif...'))
+                         b'...contents of file2.gif...')
         self.assertEqual(files['file2.gif'].type, 'image/gif')
         self.assertEqual(files['file2.gif'].disposition, 'file')
 
@@ -368,7 +363,7 @@ class FioleTestCase(unittest.TestCase):
 
         rv = handle_single_request('POST /upload', **environ)
         self.assertNoError(rv)
-        self.assertEqual(rv['data'], [b('42')])
+        self.assertEqual(rv['data'], [b'42'])
         self.assertEqual(rv['headers'],
                          [('Content-Type', 'text/html; charset=utf-8'),
                           ('Content-Length', '2')])
@@ -388,11 +383,11 @@ class FioleTestCase(unittest.TestCase):
         @fiole.get('/send')
         def send_cookie(request):
             response = fiole.Response('+ empty +')
-            response.set_cookie('nickname', u('gästõn'))
+            response.set_cookie('nickname', 'gästõn')
             response.set_cookie('session', 'czpwoe83q8ape2ji23jxnm')
             return response
 
-        gaston = r'g\344st\365n' if PY3 else r'g\303\244st\303\265n'
+        gaston = r'g\344st\365n'
         # Send cookie
         rv = handle_single_request('GET /send')
         self.assertNoError(rv)
@@ -428,7 +423,7 @@ class FioleTestCase(unittest.TestCase):
         @fiole.get('/send_secure')
         def send_secure_cookie(request):
             response = fiole.Response('+ empty +')
-            response.set_secure_cookie('foo', u('bär'))
+            response.set_secure_cookie('foo', 'bär')
             return response
 
         @fiole.get('/clear')
@@ -455,7 +450,7 @@ class FioleTestCase(unittest.TestCase):
         self.assertEqual([h for (h, v) in rv['headers']], ['Content-Type'])
         (raw_cookie, secure_cookie) = rv['data']
         self.assertEqual(raw_cookie, cookie)
-        self.assertEqual(secure_cookie, u('bär'))
+        self.assertEqual(secure_cookie, 'bär')
 
         # Clear cookies
         cookie = 'nickname=gaston; ' + cookie
@@ -466,11 +461,53 @@ class FioleTestCase(unittest.TestCase):
                           'Set-Cookie', 'Set-Cookie'])
         cookie1, expires1, path1 = rv['headers'][2][1].split('; ')
         cookie2, expires2, path2 = rv['headers'][3][1].split('; ')
-        self.assertEqual(sorted([cookie1, cookie2]), ['foo=', 'nickname='])
+        # Recent Python versions quote the empty value: foo="".
+        self.assertEqual(sorted([cookie1.replace('""', ''),
+                                 cookie2.replace('""', '')]),
+                         ['foo=', 'nickname='])
         self.assertEqual(expires1[:8], 'expires=')
         self.assertEqual(expires2[:8], 'expires=')
         self.assertEqual(path1, 'Path=/')
         self.assertEqual(path2, 'Path=/')
+
+    def _post(self, body, content_type):
+        environ = dict(ENVIRON)
+        environ.update({
+            'REQUEST_METHOD': 'POST',
+            'CONTENT_TYPE': content_type,
+            'CONTENT_LENGTH': len(body),
+            'wsgi.input': BytesIO(body),
+        })
+        return fiole.Request(environ).POST
+
+    def test_form_data_crlf_and_lf(self):
+        # Browsers send CRLF, some clients send LF: both are accepted.
+        crlf = (b'--XyZ\r\nContent-Disposition: form-data; name="a"\r\n\r\n'
+                b'1\r\n--XyZ\r\nContent-Disposition: form-data; name="a"\r\n'
+                b'\r\n2\r\n--XyZ--\r\n')
+        lf = crlf.replace(b'\r\n', b'\n')
+        for body in (crlf, lf):
+            post = self._post(body, 'multipart/form-data; boundary=XyZ')
+            self.assertEqual(post, {'a': ['1', '2']})
+
+    def test_form_data_empty_and_binary_values(self):
+        body = (b'--XyZ\r\nContent-Disposition: form-data; name="empty"\r\n'
+                b'\r\n\r\n--XyZ\r\nContent-Disposition: form-data; '
+                b'name="f"; filename="x.bin"\r\n\r\n\x00\xff\r\n--XyZ--\r\n')
+        post = self._post(body, 'multipart/form-data; boundary=XyZ')
+        self.assertEqual(post['empty'], '')
+        self.assertEqual(post['f'].filename, 'x.bin')
+        self.assertEqual(post['f'].value, b'\x00\xff')
+
+    def test_form_urlencoded(self):
+        post = self._post(b'a=1&a=2&c=x+y%21',
+                          'application/x-www-form-urlencoded')
+        self.assertEqual(post, {'a': ['1', '2'], 'c': 'x y!'})
+        # Without a Content-Type, the body is read as urlencoded.
+        self.assertEqual(self._post(b'a=1', ''), {'a': '1'})
+
+    def test_form_other_content_type(self):
+        self.assertEqual(self._post(b'{"a": 1}', 'application/json'), {})
 
     def test_send_file(self):
         fname = fiole.__file__
@@ -484,7 +521,7 @@ class FioleTestCase(unittest.TestCase):
         rv = handle_single_request('GET /img/logo.png')
         try:
             self.assertNoError(rv)
-            data = b('').join([chunk for chunk in rv['data']])
+            data = b''.join([chunk for chunk in rv['data']])
             with open(os.path.join(rootdir, fname), 'rb') as f:
                 self.assertEqual(data, f.read())
         finally:
@@ -512,7 +549,7 @@ class FioleTestCase(unittest.TestCase):
                                    HTTP_IF_MODIFIED_SINCE=past_date)
         try:
             self.assertNoError(rv)
-            data = b('').join([chunk for chunk in rv['data']])
+            data = b''.join([chunk for chunk in rv['data']])
             with open(os.path.join(rootdir, fname), 'rb') as f:
                 self.assertEqual(data, f.read())
         finally:
@@ -546,7 +583,7 @@ class FioleTestCase(unittest.TestCase):
 
         rv = handle_single_request('GET /')
         self.assertNoError(rv)
-        self.assertEqual(rv['data'], [b(body % 'Hi!')])
+        self.assertEqual(rv['data'], [(body % 'Hi!').encode('utf-8')])
         self.assertEqual(rv['status'], '200 OK')
         self.assertEqual(captured, ['acquire resource',
                                     'pre-process request',
@@ -556,7 +593,7 @@ class FioleTestCase(unittest.TestCase):
         del captured[:]
 
         rv = handle_single_request('GET /test_missing')
-        self.assertEqual(rv['data'], [b(body % 'Not Found')])
+        self.assertEqual(rv['data'], [(body % 'Not Found').encode('utf-8')])
         self.assertEqual(rv['status'], '404 Not Found')
         self.assertEqual(captured, ['acquire resource',
                                     'pre-process request',

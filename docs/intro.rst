@@ -29,7 +29,7 @@ and scalable solution, look elsewhere.
 
 Link to the PyPI page: https://pypi.python.org/pypi/fiole
 
-Tested against: Python 2.7, PyPy 2.2 and Python >= 3.2
+Supports Python 3.4 and later.
 
 
 Quickstart

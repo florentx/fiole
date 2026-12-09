@@ -2,7 +2,7 @@
 import fiole
 
 __all__ = ['ENVIRON', 'FORM_DATA_CONTENT_TYPE', 'FORM_DATA_1', 'FORM_DATA_2',
-           'PY3', 'handle_single_request']
+           'handle_single_request']
 
 ENVIRON = {
     'REQUEST_METHOD': 'GET',
@@ -55,17 +55,13 @@ Content-Transfer-Encoding: binary
 --BbC04y--
 --AaB03x--"""
 
-PY3 = (''.encode() != '')
-basestring = str if PY3 else basestring
-native = str if not PY3 else lambda s: s.decode('latin-1')
-
 
 class FakeFile(list):
     def read(self, size):
         return (self.pop(0) if self else '').encode('utf-8')
 
 
-class WSGIErrors(object):
+class WSGIErrors:
     __slots__ = ('response',)
 
     def __init__(self, response):
@@ -76,7 +72,7 @@ class WSGIErrors(object):
         self.response['errors'] += text
 
 
-class StartResponse(object):
+class StartResponse:
     __slots__ = ('response',)
 
     def __init__(self, response):
@@ -91,14 +87,14 @@ class StartResponse(object):
 
 def handle_single_request(environ, **kw):
     """Return a dictionary: {status, headers, data, errors}."""
-    if isinstance(environ, basestring):
+    if isinstance(environ, str):
         method, sep, url = environ.encode('utf-8').partition(b' ')
         path, sep, query_string = url.partition(b'?')
         environ = dict(ENVIRON)
         environ.update({
-            'REQUEST_METHOD': native(method),
-            'PATH_INFO': native(path),
-            'QUERY_STRING': native(query_string),
+            'REQUEST_METHOD': method.decode('latin-1'),
+            'PATH_INFO': path.decode('latin-1'),
+            'QUERY_STRING': query_string.decode('latin-1'),
         })
     else:
         environ = dict(environ)
