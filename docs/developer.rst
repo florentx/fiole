@@ -151,8 +151,8 @@ Source code
 The source code is `available on GitHub`_ under the terms and conditions
 of the :ref:`BSD license <license>`.  Fork away!
 
-The tests are run against Python 3.4 and PyPy3 on the `Travis-CI
-platform <http://travis-ci.org/florentx/fiole>`_.
+The tests are run against Python 3.14 on `GitHub Actions
+<https://github.com/florentx/fiole/actions/workflows/tests.yml>`_.
 
 Project on PyPI: https://pypi.python.org/pypi/fiole
 

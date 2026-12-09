@@ -72,6 +72,6 @@ The following projects were also a great source of ideas:
   features)
 
 
-.. image:: https://travis-ci.org/florentx/fiole.png?branch=master
-   :target: https://travis-ci.org/florentx/fiole
+.. image:: https://github.com/florentx/fiole/actions/workflows/tests.yml/badge.svg?branch=master
+   :target: https://github.com/florentx/fiole/actions/workflows/tests.yml
    :alt: Build status

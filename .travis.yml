@@ -1,9 +1,0 @@
-language: python
-python:
-  - 3.4
-  - pypy3
-install:
-  - python setup.py install
-  - pip list
-script:
-  - python -m unittest discover
