@@ -23,14 +23,22 @@ jobs:
           - "3.13"
           - "3.14"
           - "3.15"
+        include:
+          - os: ubuntu-24.04
+            python-version: "3.8"
+          - os: ubuntu-24.04
+            python-version: "3.9"
+      fail-fast: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
 
+      # The package build needs setuptools 77, which requires Python 3.9+.
       - name: Install
+        if: matrix.python-version != '3.8'
         run: pip install .
 
       - name: Test
