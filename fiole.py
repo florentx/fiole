@@ -6,9 +6,9 @@ License: BSD (see LICENSE for details)
 """
 import ast
 import base64
-import cgi
 import hashlib
 import hmac
+import html
 import os
 import re
 import sys
@@ -16,29 +16,16 @@ import time
 import threading
 import traceback
 from datetime import datetime, timedelta
+from email.parser import BytesParser
+from email.policy import HTTP as HTTP_POLICY
 from email.utils import mktime_tz, parsedate_tz
 from functools import update_wrapper, wraps
+from http.client import responses as HTTP_CODES
+from http.cookies import SimpleCookie
+from io import BytesIO
 from mimetypes import guess_type as guess_ct
+from urllib.parse import parse_qs
 from wsgiref.handlers import format_date_time, FileWrapper
-try:                  # Python 3
-    from http.client import responses as HTTP_CODES
-    from http.cookies import SimpleCookie
-    from io import BytesIO
-    from urllib.parse import parse_qs
-    unicode = str
-
-    def recode(s):
-        return s.encode('iso-8859-1').decode('utf-8')
-except ImportError:   # Python 2
-    from httplib import responses as HTTP_CODES
-    from Cookie import SimpleCookie
-    from cStringIO import StringIO as BytesIO
-    from urlparse import parse_qs
-    unicode = unicode
-
-    def recode(s):
-        return s.decode('utf-8')
-
 DEFAULT_BIND = {'host': '127.0.0.1', 'port': 8080}
 MAIN_MODULE = '__main__'
 
@@ -65,7 +52,7 @@ class HTTPError(Exception):
     status = 404
 
     def __init__(self, message, hide_traceback=False):
-        super(HTTPError, self).__init__(message)
+        super().__init__(message)
         self.hide_traceback = hide_traceback
 
 
@@ -73,7 +60,7 @@ class BadRequest(HTTPError):
     status = 400
 
     def __init__(self, message, hide_traceback=True):
-        super(BadRequest, self).__init__(message, hide_traceback)
+        super().__init__(message, hide_traceback)
 
 
 class Forbidden(BadRequest):
@@ -97,24 +84,23 @@ class Redirect(HTTPError):
     status = 302
 
     def __init__(self, url):
-        super(Redirect, self).__init__("Redirecting to '%s'..." % (url,),
-                                       hide_traceback=True)
+        super().__init__("Redirecting to '%s'..." % (url,),
+                         hide_traceback=True)
         self.url = url
 
 
 # Helpers
 
+
+
 def tobytes(value):
     """Convert a string argument to a byte string."""
-    return value.encode('utf-8') if isinstance(value, unicode) else value
+    return value.encode('utf-8') if isinstance(value, str) else value
 
 
 def escape_html(s):
     """Escape special chars in HTML string."""
-    if not isinstance(s, unicode):
-        s = unicode(s)
-    return (s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-             .replace('"', '&quot;').replace("'", '&#x27;'))
+    return html.escape(str(s))
 
 
 def format_timestamp(ts):
@@ -168,7 +154,7 @@ def _format_vkw(value, kw, _quoted=re.compile(r"[^\w!#$%&'*.^`|~+-]").search):
     return value
 
 
-class lazyproperty(object):
+class lazyproperty:
     """A property whose value is computed only once."""
 
     def __init__(self, function, func_name=None):
@@ -197,7 +183,7 @@ def lock_acquire(f):
     return wrapper
 
 
-class Accept(object):
+class Accept:
     """Represent an ``Accept``-style header."""
 
     def __init__(self, header_name, value):
@@ -222,7 +208,6 @@ class Accept(object):
 
     def __bool__(self):
         return bool(self._parsed)
-    __nonzero__ = __bool__
 
     def __iter__(self):
         for (mask, q) in sorted(self._parsed, key=lambda m: -m[1]):
@@ -280,7 +265,7 @@ class Accept(object):
         return lazyproperty(fget, func_name)
 
 
-class HTTPHeaders(object):
+class HTTPHeaders:
     """An object that stores some headers."""
 
     def __init__(self, headers=None):
@@ -348,13 +333,8 @@ class HTTPHeaders(object):
         self.set(name, value)
         return value
 
-    if str is unicode:
-        def to_list(self, charset='iso-8859-1'):
-            return [(k, str(v)) for (k, v) in self]
-    else:
-        def to_list(self, charset='iso-8859-1'):
-            return [(k, v.encode(charset) if isinstance(v, unicode)
-                     else str(v)) for (k, v) in self]
+    def to_list(self, charset='iso-8859-1'):
+        return [(k, str(v)) for (k, v) in self]
     to_list.__doc__ = """Convert the headers into a list."""
 
     def __str__(self, charset='iso-8859-1'):
@@ -400,12 +380,61 @@ class EnvironHeaders(HTTPHeaders):
 
 # Request and Response
 
-class Request(object):
+class FormField:
+    """A field of a POST (or PUT) form, as found in ``request.POST``.
+
+    A file is a field with a ``filename``: its raw bytes are in ``value``
+    and in ``file``.  The text of any other field is in ``value``.
+    """
+
+    def __init__(self, value, filename=None, mimetype='text/plain',
+                 disposition='form-data'):
+        self.value = value
+        self.filename = filename
+        self.type = mimetype
+        self.disposition = disposition
+        self.file = BytesIO(value) if filename else None
+
+
+def _field(part):
+    """Build a FormField from a part of a multipart message."""
+    if part.is_multipart():     # Files of a multipart/mixed part.
+        return FormField([_field(sub) for sub in part.get_payload()])
+    filename = part.get_param('filename', header='content-disposition')
+    data = part.get_payload(decode=True)
+    disposition = str(part.get('content-disposition', '')).split(';')[0]
+    return FormField(data if filename else data.decode('utf-8', 'replace'),
+                     filename, part.get_content_type(),
+                     disposition.strip().lower())
+
+
+def parse_form(body, environ):
+    """Parse a POST body into ``{name: [FormField, ...]}``."""
+    ctype = environ.get('CONTENT_TYPE', '')
+    message = BytesParser(policy=HTTP_POLICY).parsebytes(
+        b'Content-Type: ' + ctype.encode('latin-1') + b'\r\n\r\n' + body)
+    fields = {}
+    mimetype = message.get_content_type()
+    if message.is_multipart() and mimetype == 'multipart/form-data':
+        for part in message.get_payload():
+            name = part.get_param('name', header='content-disposition')
+            if name is not None:
+                fields.setdefault(name, []).append(_field(part))
+    elif not ctype or mimetype == 'application/x-www-form-urlencoded':
+        for (name, values) in parse_qs(body).items():
+            fields[name.decode('utf-8', 'replace')] = [
+                FormField(value.decode('utf-8', 'replace'))
+                for value in values]
+    return fields
+
+
+class Request:
     """An object to wrap the environ bits in a friendlier way."""
 
     def __init__(self, environ):
         self.environ = environ
-        self.path = recode(environ.get('PATH_INFO', '/'))
+        path = environ.get('PATH_INFO', '/')
+        self.path = path.encode('iso-8859-1').decode('utf-8')
         if self.path[-1:] != '/':
             self.path += '/'
         self.script_name = environ.get('SCRIPT_NAME', '').rstrip('/')
@@ -491,18 +520,14 @@ class Request(object):
 
     def build_complex_dict(self):
         """Take POST/PUT data and rip it apart into a dict."""
-        environ = self.environ.copy()
-        environ['QUERY_STRING'] = ''    # Don't mix GET and POST variables
-        raw_data = cgi.FieldStorage(fp=BytesIO(self.body), environ=environ)
         post_dict = {}
-
-        for field in raw_data:
-            if isinstance(raw_data[field], list):
-                post_dict[field] = [fs.value for fs in raw_data[field]]
-            elif raw_data[field].filename:
-                post_dict[field] = raw_data[field]  # We've got a file.
+        for (name, fields) in parse_form(self.body, self.environ).items():
+            if len(fields) > 1:
+                post_dict[name] = [fs.value for fs in fields]
+            elif fields[0].filename:
+                post_dict[name] = fields[0]  # We've got a file.
             else:
-                post_dict[field] = raw_data[field].value
+                post_dict[name] = fields[0].value
         return post_dict
 
     def get_url(self, path='', full=False):
@@ -519,7 +544,7 @@ class Request(object):
         return self.script_name + path
 
 
-class Response(object):
+class Response:
     charset = 'utf-8'
 
     def __init__(self, output, headers=None, status=200,
@@ -590,7 +615,7 @@ class Response(object):
         return []
 
 
-class Fiole(object):
+class Fiole:
     """Web Application."""
     _stack = []
     static_folder = os.path.join(_get_root_folder(), 'static')
@@ -797,7 +822,7 @@ isidentifier = re.compile(r'[a-zA-Z_]\w*').match
 setdefs = "super_defs['?'] = ?; ? = local_defs.setdefault('?', ?)".replace
 
 
-class Loader(object):
+class Loader:
     """Load templates.
 
     ``templates`` - a dict where key corresponds to template name and
@@ -815,7 +840,7 @@ class Loader(object):
     def load(self, name, source=None):
         """Return template by name."""
         if source is not None:
-            return (name, unicode(source))
+            return (name, str(source))
         if name in self.templates:
             return (name, self.templates[name])
         path = os.path.join(_get_root_folder(), self.template_folder, name)
@@ -823,7 +848,7 @@ class Loader(object):
             return (path, f.read().decode('utf-8'))
 
 
-class Lexer(object):
+class Lexer:
     """Tokenize input source per rules supplied."""
 
     def __init__(self, lexer_rules):
@@ -890,7 +915,7 @@ class Parser(Lexer):
             return m and (m.end(), 'markup', line_join_sub('', _s(r'\1',
                           (source[pos-1] if pos else '\n') + m.group())[1:]))
 
-        super(Parser, self).__init__([stmt_token, var_token, mtok])
+        super().__init__([stmt_token, var_token, mtok])
 
     def end_continue(self, tokens):
         """If token is ``continue`` prepend it with ``end`` token so
@@ -977,13 +1002,15 @@ class BlockBuilder(list):
         """Compile the generated source code."""
         source = compile('\n'.join(self), name, 'exec', ast.PyCF_ONLY_AST)
         ast.increment_lineno(source, self.offset)
-        # The offset aligns code line numbers with template line numbers, but it moves the
-        # function header (def render, _b = []) to lines < 1, which compile() rejects since
-        # Python 3.11. Move such nodes to line 1.
+        # The offset aligns code line numbers with template line numbers, but
+        # it moves the function header (def render, _b = []) to lines < 1,
+        # which compile() rejects since Python 3.11.  Move such nodes to
+        # line 1.
         for node in ast.walk(source):
             if getattr(node, 'lineno', 1) < 1:
                 node.lineno, node.col_offset = 1, 0
-            if getattr(node, 'end_lineno', None) is not None and node.end_lineno < 1:
+            end_lineno = getattr(node, 'end_lineno', None)
+            if end_lineno is not None and end_lineno < 1:
                 node.end_lineno, node.end_col_offset = 1, 0
         return compile(source, name, 'exec')
 
@@ -1091,7 +1118,7 @@ class BlockBuilder(list):
         rules[name] = [locals()['build_' + name]]
 
 
-class Engine(object):
+class Engine:
     """Assemble the template engine."""
 
     def __init__(self, loader=None, parser=None, template_class=None):
@@ -1099,7 +1126,7 @@ class Engine(object):
         self.clear()
         self.default_filters = ['str']
         self.global_vars = {'_r': self.render, '_i': self.import_name,
-                            'str': unicode, 'escape': escape_html}
+                            'str': str, 'escape': escape_html}
         self.template_class = template_class or Template
         self.loader = loader or Loader()
         self.parser = parser or Parser()
@@ -1184,7 +1211,7 @@ class Engine(object):
         return (path, nodes, filters)
 
 
-class Template(object):
+class Template:
     """Simple template class."""
     __slots__ = ('name', 'render_template')
 
