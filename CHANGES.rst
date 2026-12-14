@@ -10,6 +10,10 @@ Unreleased
 * Parse ``request.POST`` with the ``email`` package instead of ``cgi``,
   which is removed in Python 3.13.
 
+* Allow a compound statement (``%if``, ``%for``, ...) right after ``%def``.
+  Previously it raised a ``SyntaxError``, or the definition was silently
+  ignored in a template using ``%extends``.  (Issue #8)
+
 * Minimal supported version is Python 3.4.
 
 
